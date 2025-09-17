@@ -4,12 +4,14 @@ import { registerApiRoute } from '@mastra/core/server';
 import { PinoLogger } from '@mastra/loggers';
 import { LibSQLStore } from '@mastra/libsql';
 import { agenticWorkflowChained as agenticWorkflow } from './workflows/agentic-workflow';
+import { smartIterativeWorkflowChained as smartIterativeWorkflow } from './workflows/smart-iterative-workflow';
 import { plannerAgent } from './agents/planner-agent';
 import { executionAgent } from './agents/execution-agent';
+import { evaluationAgent } from './agents/evaluation-agent';
 
 export const mastra = new Mastra({
-  workflows: { agenticWorkflow },
-  agents: { plannerAgent, executionAgent },
+  workflows: { agenticWorkflow, smartIterativeWorkflow },
+  agents: { plannerAgent, executionAgent, evaluationAgent },
   storage: new LibSQLStore({
     url: ':memory:',
   }),
@@ -47,6 +49,36 @@ export const mastra = new Mastra({
           runtimeContext.set("toolTimeoutMs", 120000);
 
           const run = await c.get('mastra').getWorkflow('agenticWorkflow').createRunAsync();
+          const result = await run.start({ 
+            inputData: { udid, teamId, bundleId, deviceName, prompt, maxIterations },
+            runtimeContext 
+          });
+          return c.json(result);
+        },
+      }),
+      registerApiRoute('/run-smart-iterative', {
+        method: 'POST',
+        handler: async (c) => {
+          const body = await c.req.json();
+          const { udid, teamId, bundleId, deviceName, prompt, maxIterations = 5 } = body || {};
+          
+          // Validate required parameters
+          if (!udid || !teamId || !bundleId || !prompt) {
+            return c.json({ 
+              error: "Missing required parameters: udid, teamId, bundleId, prompt" 
+            }, 400);
+          }
+
+          // Set up runtime context with device parameters (required by appium tool)
+          const { RuntimeContext } = await import('@mastra/core/runtime-context');
+          const runtimeContext = new RuntimeContext();
+          runtimeContext.set("udid", udid);
+          runtimeContext.set("teamId", teamId);
+          runtimeContext.set("bundleId", bundleId);
+          if (deviceName) runtimeContext.set("deviceName", deviceName);
+          runtimeContext.set("toolTimeoutMs", 120000);
+
+          const run = await c.get('mastra').getWorkflow('smartIterativeWorkflow').createRunAsync();
           const result = await run.start({ 
             inputData: { udid, teamId, bundleId, deviceName, prompt, maxIterations },
             runtimeContext 

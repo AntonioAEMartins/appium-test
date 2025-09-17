@@ -31,7 +31,7 @@ class AppiumTestOrchestrator:
     
     def __init__(self, udid: str, team_id: str, bundle_id: str, prompt: str, 
                  port: int = 8100, device_name: Optional[str] = None,
-                 max_iterations: int = 3):
+                 max_iterations: int = 3, workflow_mode: str = "agentic"):
         self.udid = udid
         self.team_id = team_id
         self.bundle_id = bundle_id
@@ -39,6 +39,7 @@ class AppiumTestOrchestrator:
         self.port = port
         self.device_name = device_name or f"Device-{udid[:8]}"
         self.max_iterations = max_iterations
+        self.workflow_mode = workflow_mode
         self.wda_process: Optional[subprocess.Popen] = None
         self.driver: Optional[webdriver.Remote] = None
         
@@ -160,8 +161,9 @@ class AppiumTestOrchestrator:
             return False
 
     def run_mastra_workflow(self) -> bool:
-        """Run the Mastra agentic workflow via HTTP API."""
-        print("Starting Mastra workflow via HTTP API...")
+        """Run the Mastra workflow via HTTP API."""
+        workflow_name = "Smart Iterative" if self.workflow_mode == "iterative" else "Agentic"
+        print(f"Starting Mastra {workflow_name} workflow via HTTP API...")
         
         # Prepare the payload for the HTTP request
         payload = {
@@ -173,9 +175,16 @@ class AppiumTestOrchestrator:
             "maxIterations": self.max_iterations
         }
         
+        # Select endpoint based on workflow mode
+        if self.workflow_mode == "iterative":
+            endpoint = "run-smart-iterative"
+        else:
+            endpoint = "run-agentic"
+        
         try:
             # Make HTTP POST request to Mastra server
-            mastra_url = "http://127.0.0.1:4111/run-agentic"
+            mastra_url = f"http://127.0.0.1:4111/{endpoint}"
+            print(f"Workflow Mode: {self.workflow_mode}")
             print(f"Sending request to {mastra_url}...")
             print(f"Payload: {payload}")
             
@@ -187,8 +196,28 @@ class AppiumTestOrchestrator:
             
             if response.status_code == 200:
                 result = response.json()
-                print("✓ Mastra workflow completed successfully!")
-                print("Response:", result)
+                print(f"✓ Mastra {workflow_name} workflow completed successfully!")
+                
+                # Enhanced output for iterative workflow
+                if self.workflow_mode == "iterative" and result.get("status") == "success":
+                    output = result.get("result", {})
+                    print("\n" + "="*60)
+                    print("ITERATIVE WORKFLOW RESULTS")
+                    print("="*60)
+                    print(f"Goal Achieved: {'YES' if output.get('success') else 'NO'}")
+                    print(f"Final Progress: {output.get('goal_progress', 0)}%")
+                    print(f"Iterations Used: {output.get('iterations', 0)}")
+                    print(f"Report: {output.get('report', 'No report')}")
+                    
+                    action_history = output.get('action_history', [])
+                    if action_history:
+                        print("\nAction History:")
+                        for i, action in enumerate(action_history, 1):
+                            print(f"  {i}. {action}")
+                    print("="*60)
+                else:
+                    print("Response:", result)
+                    
                 return True
             else:
                 print(f"ERROR: Mastra server returned status {response.status_code}")
@@ -200,10 +229,10 @@ class AppiumTestOrchestrator:
             print("Make sure the Mastra server is running with: npm run dev")
             return False
         except requests.exceptions.Timeout:
-            print("ERROR: Mastra workflow timed out after 5 minutes")
+            print(f"ERROR: Mastra {workflow_name} workflow timed out after 5 minutes")
             return False
         except Exception as e:
-            print(f"ERROR: Failed to call Mastra workflow: {e}")
+            print(f"ERROR: Failed to call Mastra {workflow_name} workflow: {e}")
             return False
     
     def cleanup(self):
@@ -239,13 +268,15 @@ class AppiumTestOrchestrator:
             print(f"Target App: {self.bundle_id}")
             print(f"Device: {self.device_name} ({self.udid})")
             print(f"Test Prompt: {self.prompt}")
+            print(f"Workflow Mode: {self.workflow_mode}")
             print("="*60)
             
-            # Run agentic workflow (planner + executor loop)
+            # Run selected workflow (agentic or iterative)
             if not self.run_mastra_workflow():
                 return 1
                 
-            print("\n✓ Agentic test execution completed successfully!")
+            workflow_name = "Smart Iterative" if self.workflow_mode == "iterative" else "Agentic"
+            print(f"\n✓ {workflow_name} test execution completed successfully!")
             return 0
             
         except KeyboardInterrupt:
@@ -265,8 +296,9 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  %(prog)s --udid 00008140-000448C83613001C --team-id U5SDW6Q82B --bundle-id com.apple.Preferences --prompt "Test Settings app"
-  %(prog)s -u 00008140-000448C83613001C -t U5SDW6Q82B -b com.apple.Calculator -p "Calculator automation test"
+  %(prog)s --udid 00008140-000448C83613001C --team-id U5SDW6Q82B --bundle-id com.apple.Preferences --prompt "Open Settings and turn off WiFi"
+  %(prog)s -u 00008140-000448C83613001C -t U5SDW6Q82B -b com.apple.Calculator -p "Open calculator and add 2+2" --workflow-mode iterative
+  %(prog)s --udid 00008140-000448C83613001C --team-id U5SDW6Q82B --bundle-id com.apple.Preferences --prompt "Go to WiFi settings" --workflow-mode iterative --max-iterations 5
         """
     )
     
@@ -313,6 +345,13 @@ Examples:
         help="Maximum planning/execution iterations for the workflow (default: 3)"
     )
     
+    parser.add_argument(
+        "--workflow-mode",
+        choices=["agentic", "iterative"],
+        default="agentic",
+        help="Workflow mode: 'agentic' for original workflow, 'iterative' for improved smart iterative workflow (default: agentic)"
+    )
+    
     args = parser.parse_args()
     
     # Create and run orchestrator
@@ -323,7 +362,8 @@ Examples:
         prompt=args.prompt,
         port=args.port,
         device_name=args.device_name,
-        max_iterations=args.max_iterations
+        max_iterations=args.max_iterations,
+        workflow_mode=args.workflow_mode
     )
     
     sys.exit(orchestrator.run())
