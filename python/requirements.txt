@@ -1,0 +1,16 @@
+# Appium Test Application Dependencies
+# Install with: pip install -r requirements.txt
+
+# Core Appium client
+Appium-Python-Client>=4.0.0
+
+# HTTP requests for WDA status checking
+requests>=2.25.0
+
+# FastAPI server for Appium operations
+fastapi>=0.104.0
+uvicorn[standard]>=0.24.0
+pydantic>=2.0.0
+
+# Additional useful libraries for test automation
+selenium>=4.0.0
