@@ -7,7 +7,7 @@ const FASTAPI_BASE_URL = "http://127.0.0.1:8000";
 export const appiumTool = createTool({
   id: "appium-exec",
   description:
-    "Execute Appium actions on a real iOS device via FastAPI bridge. The device parameters (udid, teamId, bundleId, deviceName) are provided via runtime context. Supported actions: get_page_source, screenshot, find_element, tap, send_keys, swipe, scroll, wait_for_element, get_element_attribute, is_element_displayed, get_window_size, set_implicit_wait.",
+    "Execute Appium actions on a real iOS device via FastAPI bridge. The device parameters (udid, teamId, bundleId, deviceName) are provided via runtime context. Supported actions: get_page_source, screenshot, find_element, tap, send_keys, swipe, scroll, wait_for_element, get_element_attribute, is_element_displayed, get_window_size, set_implicit_wait, navigate_back.",
   inputSchema: z.object({
     action: z.enum([
       "get_page_source",
@@ -22,6 +22,7 @@ export const appiumTool = createTool({
       "is_element_displayed",
       "get_window_size",
       "set_implicit_wait",
+      "navigate_back",
     ]),
     element: z
       .object({

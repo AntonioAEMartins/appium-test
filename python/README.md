@@ -488,3 +488,7 @@ security find-identity -v -p codesigning | grep "Apple Development"
 ```
 
 **🎉 You're ready to automate!**
+
+# Improvements
+
+1. It doesn't way for apps to load... or screens to have the actual information

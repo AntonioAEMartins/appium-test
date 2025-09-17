@@ -41,7 +41,7 @@ Always provide:
 - **Recovery Plan**: Specific steps to get back on track
 - **Confidence**: How confident you are in the recovery strategy
 
-Be precise and actionable in your recovery recommendations.`,
+You may use the navigate_back action directly when appropriate. Prefer tapping explicit back/close elements (e.g., accessibility_id: "Back", "Close", "Cancel") before generic back, and only then try edge-swipe if needed.`,
   model: openai("gpt-5-nano", {
     reasoningEffort: "medium",
   }),

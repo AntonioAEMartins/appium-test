@@ -346,6 +346,57 @@ class AppiumExecutor:
         except Exception as e:
             raise Exception(f"Failed to set implicit wait: {e}")
     
+    def navigate_back(self) -> Dict[str, Any]:
+        """Navigate back using native back/close heuristics"""
+        try:
+            if not self.driver:
+                raise Exception("Driver not connected")
+            
+            # iOS: try navigationBar back button, fallback to driver.back()
+            try:
+                # Common iOS back button accessibility identifiers
+                candidates = [
+                    (By.ACCESSIBILITY_ID, "Back"),
+                    (By.ACCESSIBILITY_ID, "Close"),
+                    (By.ACCESSIBILITY_ID, "Cancel"),
+                    (By.NAME, "Back"),
+                    (By.NAME, "Close"),
+                    (By.NAME, "Cancel"),
+                ]
+                for by, value in candidates:
+                    try:
+                        el = self.driver.find_element(by, value)
+                        if el and el.is_enabled():
+                            el.click()
+                            return {"action": "navigate_back", "method": "tap_button", "label": value}
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            
+            # Generic back
+            try:
+                self.driver.back()
+                return {"action": "navigate_back", "method": "driver.back"}
+            except Exception:
+                pass
+            
+            # Try swipe-from-left-edge gesture (iOS back gesture)
+            try:
+                size = self.driver.get_window_size()
+                height = size["height"]
+                start_x = int(size["width"] * 0.05)
+                end_x = int(size["width"] * 0.6)
+                y = int(height * 0.5)
+                self.driver.swipe(start_x, y, end_x, y, duration=500)
+                return {"action": "navigate_back", "method": "edge_swipe"}
+            except Exception:
+                pass
+            
+            raise Exception("No back navigation method succeeded")
+        except Exception as e:
+            raise Exception(f"Failed to navigate back: {e}")
+    
     def execute_action(self, action_data: Dict[str, Any]) -> Dict[str, Any]:
         """Execute an action based on action data"""
         action = action_data["action"]
@@ -401,6 +452,9 @@ class AppiumExecutor:
             
             elif action == "set_implicit_wait":
                 return self.set_implicit_wait(action_data.get("timeout", 10))
+            
+            elif action == "navigate_back":
+                return self.navigate_back()
             
             else:
                 raise Exception(f"Unknown action: {action}")

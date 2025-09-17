@@ -5,6 +5,7 @@ import { evaluationAgent } from "../agents/evaluation-agent";
 import { recoveryAgent } from "../agents/recovery-agent";
 import { appiumTool } from "../tools/appium-tool";
 import { RuntimeContext } from "@mastra/core/runtime-context";
+import { AppMapLogger } from "../utils/app-map-logger";
 
 // Enhanced schemas
 const ActionSchema = z.object({
@@ -78,6 +79,12 @@ const enhancedExecutionStep = createStep({
   execute: async ({ inputData, runtimeContext }) => {
     const rc = (runtimeContext as RuntimeContext) || new RuntimeContext();
     const { prompt, maxIterations } = inputData;
+    const logger = new AppMapLogger({
+      goal: prompt,
+      udid: (rc.get("udid") as string) || "unknown",
+      bundleId: (rc.get("bundleId") as string) || "unknown",
+      deviceName: (rc.get("deviceName") as string) || undefined,
+    });
     
     let currentIteration = 0;
     let goalCompleted = false;
@@ -163,6 +170,7 @@ Return only valid JSON matching the schema.`,
         console.log("⚡ Executing action...");
         let actionSuccess = false;
         let actionError = "";
+        let selectorUsed: { strategy: string; value: string } | undefined;
         
         const selectorsToTry = [
           actionPlan.current_step.selector,
@@ -183,6 +191,7 @@ Return only valid JSON matching the schema.`,
             
             if ((result as any).success) {
               actionSuccess = true;
+              selectorUsed = selector;
               console.log(`✅ Action executed successfully with: ${selector.strategy}="${selector.value}"`);
               break;
             } else {
@@ -216,10 +225,11 @@ Return only valid JSON matching the schema.`,
           : JSON.stringify((newStateRes as any).result ?? {});
         
         // Take screenshot after action
-        await appiumTool.execute({ 
+        const screenshotRes = await appiumTool.execute({ 
           context: { action: "screenshot" }, 
           runtimeContext: rc 
         });
+        const screenshotPath = (screenshotRes as any).result?.screenshot_path as string | undefined;
         
         // Step 4: Validate the action result
         console.log("🔍 Validating action result...");
@@ -260,9 +270,55 @@ Compare the before/after accessibility trees to see actual changes.`,
           console.log(`⚠️  Issues Detected: ${validationResult.issues_detected.join(", ")}`);
         }
         
+        // Persist iteration app map/log
+        logger.writeIteration({
+          iteration: currentIteration,
+          goal: prompt,
+          timestamp: new Date().toISOString(),
+          plan: actionPlan,
+          actionRecord,
+          screenTypeBefore: "", // can be inferred by evaluation if needed
+          screenTypeAfter: validationResult.current_state_description,
+          evaluation: validationResult,
+          beforePageSource: originalPageSource,
+          afterPageSource: newPageSource,
+          artifacts: { screenshotPath },
+        });
+
         // Step 5: Handle recovery if needed
         if (validationResult.needs_recovery && !validationResult.is_on_track) {
           console.log("🔧 Recovery needed - generating recovery plan...");
+          // First, try a quick navigate_back to undo wrong navigation
+          try {
+            console.log("↩️  Attempting quick back navigation...");
+            const backRes = await appiumTool.execute({
+              context: { action: "navigate_back" },
+              runtimeContext: rc,
+            });
+            if ((backRes as any).success) {
+              // Allow UI to settle and capture state
+              await new Promise(r => setTimeout(r, 1500));
+              const backStateRes = await appiumTool.execute({
+                context: { action: "get_page_source" },
+                runtimeContext: rc,
+              });
+              const backPageSource = typeof (backStateRes as any).result?.page_source === "string"
+                ? (backStateRes as any).result.page_source
+                : JSON.stringify((backStateRes as any).result ?? {});
+              currentPageSource = backPageSource;
+              logger.writeIteration({
+                iteration: currentIteration,
+                goal: prompt,
+                timestamp: new Date().toISOString(),
+                actionRecord: `Auto recovery: navigate_back`,
+                screenTypeAfter: "After navigate_back",
+                afterPageSource: currentPageSource,
+                artifacts: {},
+              });
+              // Skip generating recovery plan this cycle; continue loop
+              continue;
+            }
+          } catch {}
           
           const recovery = await recoveryAgent.generate(
             [
@@ -332,6 +388,17 @@ Provide specific actionable steps to recover and continue toward the goal.`,
               : JSON.stringify((recoveredStateRes as any).result ?? {});
               
             console.log("🔄 State updated after recovery");
+            // Log post-recovery state snapshot
+            logger.writeIteration({
+              iteration: currentIteration,
+              goal: prompt,
+              timestamp: new Date().toISOString(),
+              plan: { recoveryPlan },
+              actionRecord: `Recovery executed for iteration ${currentIteration}`,
+              screenTypeAfter: "Post-recovery",
+              afterPageSource: currentPageSource,
+              artifacts: {},
+            });
           }
         } else {
           // Update current state for next iteration
@@ -410,6 +477,8 @@ Be specific about current state and progress.`,
     console.log(`\n📋 Final Report: ${finalReport}`);
     console.log(`📜 Action History:`);
     actionHistory.forEach((action, idx) => console.log(`  ${idx + 1}. ${action}`));
+    // Write summary
+    logger.finalize({ completed: goalCompleted, finalReport, goalProgress });
     
     return {
       success: goalCompleted || goalProgress >= 80,
