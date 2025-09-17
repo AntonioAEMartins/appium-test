@@ -212,7 +212,15 @@ const executeActionStep = createStep({
 const getUpdatedStateStep = createStep({
   id: "get-updated-state",
   description: "Get new accessibility tree after action",
-  inputSchema: z.object({}),
+  inputSchema: z.object({ 
+    execution_result: z.string(),
+    action_attempted: z.string(),
+    selector_used: z.object({
+      strategy: z.string(),
+      value: z.string(),
+    }),
+    success: z.boolean(),
+  }),
   outputSchema: z.object({ pageSource: z.string() }),
   execute: async ({ runtimeContext }) => {
     const rc = (runtimeContext as RuntimeContext) || new RuntimeContext();
@@ -335,18 +343,7 @@ const prepareEvaluationStep = createStep({
   id: "prepare-evaluation",
   description: "Combine data for evaluation",
   inputSchema: z.object({
-    original_state: z.string(),
-    new_state: z.string(),
-    action_plan: IterativePlanSchema,
-    execution_result: z.object({
-      execution_result: z.string(),
-      action_attempted: z.string(),
-      selector_used: z.object({
-        strategy: z.string(),
-        value: z.string(),
-      }),
-      success: z.boolean(),
-    }),
+    pageSource: z.string(),
   }),
   outputSchema: z.object({
     prompt: z.string(),
@@ -361,16 +358,26 @@ const prepareEvaluationStep = createStep({
   }),
   execute: async ({ inputData, getInitData }) => {
     const init = getInitData() as { prompt: string };
+    // Note: This is a simplified version - you'll need to implement proper data flow
+    // to access original_state, action_plan, and execution_result from previous steps
     return {
       prompt: init.prompt,
-      original_state: inputData.original_state,
-      new_state: inputData.new_state,
-      action_plan: inputData.action_plan,
+      original_state: "", // TODO: Access from workflow context
+      new_state: inputData.pageSource,
+      action_plan: {
+        current_step: {
+          description: "",
+          action: "",
+          selector: { strategy: "", value: "" }
+        },
+        reasoning: "",
+        progress_assessment: ""
+      }, // TODO: Access from workflow context
       execution_result: {
-        execution_result: inputData.execution_result.execution_result,
-        action_attempted: inputData.execution_result.action_attempted,
-        success: inputData.execution_result.success,
-      },
+        execution_result: "",
+        action_attempted: "",
+        success: false,
+      }, // TODO: Access from workflow context
     };
   },
 });

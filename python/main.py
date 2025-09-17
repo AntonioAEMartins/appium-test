@@ -162,7 +162,12 @@ class AppiumTestOrchestrator:
 
     def run_mastra_workflow(self) -> bool:
         """Run the Mastra workflow via HTTP API."""
-        workflow_name = "Smart Iterative" if self.workflow_mode == "iterative" else "Agentic"
+        workflow_names = {
+            "agentic": "Agentic",
+            "iterative": "Smart Iterative", 
+            "enhanced": "Enhanced Agentic with Recovery"
+        }
+        workflow_name = workflow_names.get(self.workflow_mode, "Agentic")
         print(f"Starting Mastra {workflow_name} workflow via HTTP API...")
         
         # Prepare the payload for the HTTP request
@@ -176,10 +181,12 @@ class AppiumTestOrchestrator:
         }
         
         # Select endpoint based on workflow mode
-        if self.workflow_mode == "iterative":
-            endpoint = "run-smart-iterative"
-        else:
-            endpoint = "run-agentic"
+        endpoint_map = {
+            "agentic": "run-agentic",
+            "iterative": "run-smart-iterative",
+            "enhanced": "run-enhanced-agentic"
+        }
+        endpoint = endpoint_map.get(self.workflow_mode, "run-agentic")
         
         try:
             # Make HTTP POST request to Mastra server
@@ -198,8 +205,8 @@ class AppiumTestOrchestrator:
                 result = response.json()
                 print(f"✓ Mastra {workflow_name} workflow completed successfully!")
                 
-                # Enhanced output for iterative workflow
-                if self.workflow_mode == "iterative" and result.get("status") == "success":
+                # Enhanced output for iterative and enhanced workflows
+                if self.workflow_mode in ["iterative", "enhanced"] and result.get("status") == "success":
                     output = result.get("result", {})
                     print("\n" + "="*60)
                     print("ITERATIVE WORKFLOW RESULTS")
@@ -347,9 +354,9 @@ Examples:
     
     parser.add_argument(
         "--workflow-mode",
-        choices=["agentic", "iterative"],
+        choices=["agentic", "iterative", "enhanced"],
         default="agentic",
-        help="Workflow mode: 'agentic' for original workflow, 'iterative' for improved smart iterative workflow (default: agentic)"
+        help="Workflow mode: 'agentic' for original, 'iterative' for smart iterative, 'enhanced' for enhanced with recovery (default: agentic)"
     )
     
     args = parser.parse_args()

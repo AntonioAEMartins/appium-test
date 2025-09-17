@@ -340,7 +340,7 @@ const passthroughStep = createStep({
     bundleId: z.string(),
     deviceName: z.string().optional(),
     prompt: z.string(),
-    maxIterations: z.number().int().positive(),
+    maxIterations: z.number().int().positive().default(5),
   }),
   execute: async ({ inputData }) => inputData,
 });
