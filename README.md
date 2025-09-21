@@ -1,5 +1,7 @@
 ## Appium iOS Automation — Ultra‑Short Guide
 
+Demo video: https://youtu.be/AEJ8DlPfmio
+
 ### Start the 3 services
 ```bash
 # Terminal 1 (Appium)
