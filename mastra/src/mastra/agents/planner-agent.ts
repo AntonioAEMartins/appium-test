@@ -11,7 +11,7 @@ export const plannerAgent = new Agent({
 - Return strictly valid JSON for the schema requested by the caller
 `.
   trim(),
-  model: openai("gpt-5", {
+  model: openai("gpt-5-nano", {
     reasoningEffort: "medium",
   }),
 });

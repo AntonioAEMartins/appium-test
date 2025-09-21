@@ -36,7 +36,7 @@ def run_agentic_workflow(
         "prompt": prompt,
         "maxIterations": max_iterations,
     }
-    resp = requests.post(url, json=payload, timeout=120)
+    resp = requests.post(url, json=payload, timeout=None)  # Infinite timeout
     resp.raise_for_status()
     return resp.json()
 

@@ -16,7 +16,7 @@ Follow the provided plan steps exactly. For each step:
 - After significant UI changes, fetch updated page source for the planner
 
 Always prefer accessibility_id when available.`,
-  model: openai("gpt-5", {
+  model: openai("gpt-5-nano", {
     reasoningEffort: "medium",
   }),
   tools: {

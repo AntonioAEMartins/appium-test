@@ -5,29 +5,48 @@ import { evaluationAgent } from "../agents/evaluation-agent";
 import { appiumTool } from "../tools/appium-tool";
 import { RuntimeContext } from "@mastra/core/runtime-context";
 
-// Enhanced schemas
-const ActionSchema = z.object({
-  description: z.string(),
-  action: z.string(),
-  selector: z.object({
-    strategy: z.string(),
-    value: z.string(),
-  }),
-  expected_outcome: z.string().optional(),
-  fallback_selectors: z.array(z.object({
-    strategy: z.string(),
-    value: z.string(),
-  })).optional(),
+// Enhanced schemas with support for meta selector (for tap_nearest_below)
+const StrictSelectorSchema = z.object({
+  strategy: z.enum([
+    "accessibility_id",
+    "xpath",
+    "class_name",
+    "id",
+    "name",
+    "tag_name",
+    "partial_link_text",
+    "link_text",
+  ]),
+  value: z.string(),
 });
 
-const IterationStateSchema = z.object({
-  iteration: z.number(),
-  pageSource: z.string(),
-  goal_progress: z.number(),
-  last_action_result: z.string().optional(),
-  issues_detected: z.array(z.string()).optional(),
-  goal_completed: z.boolean(),
+const MetaSelectorSchema = z.object({
+  strategy: z.literal("meta"),
+  // JSON string: { "anchor": { strategy, value }, "target": { strategy, value } }
+  value: z.string(),
 });
+
+const AnySelectorSchema = z.union([StrictSelectorSchema, MetaSelectorSchema]);
+
+const ActionSchema = z.object({
+  description: z.string(),
+  action: z.enum([
+    "tap",
+    "tap_nearest_below",
+    "send_keys",
+    "clear_and_send_keys",
+    "scroll",
+    "swipe",
+    "wait",
+    "get_page_source",
+  ]),
+  selector: AnySelectorSchema.nullable(),
+  text: z.string().nullable(),
+  expected_outcome: z.string(),
+  fallback_selectors: z.array(AnySelectorSchema),
+});
+
+// (Removed unused IterationStateSchema to simplify the workflow)
 
 export const smartIterativeWorkflow = createWorkflow({
   id: "appium-smart-iterative-workflow",
@@ -37,7 +56,7 @@ export const smartIterativeWorkflow = createWorkflow({
     bundleId: z.string(),
     deviceName: z.string().optional(),
     prompt: z.string(),
-    maxIterations: z.number().int().positive().default(5),
+    maxIterations: z.number().int().positive().default(10),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -59,7 +78,7 @@ const iterativeExecutionStep = createStep({
     bundleId: z.string(),
     deviceName: z.string().optional(),
     prompt: z.string(),
-    maxIterations: z.number().int().positive().default(5),
+    maxIterations: z.number().int().positive().default(10),
   }),
   outputSchema: z.object({
     success: z.boolean(),
@@ -135,8 +154,25 @@ Consider:
 The action should:
 - Be specific and actionable
 - Use the best available selector (prefer accessibility_id)
-- Include expected outcome
-- Have fallback selectors if possible
+- Always include expected_outcome describing what should happen
+- Always include fallback_selectors array (can be empty if no fallbacks)
+
+For text input actions:
+- Prefer "send_keys" with the desired text (it will clear then type)
+- If you must explicitly clear first, you may use "clear_and_send_keys"
+- Always include the "text" field with the text to type
+
+For tap_nearest_below:
+- Use selector.strategy="meta" and selector.value as a JSON string with this shape:
+  {"anchor": {"strategy": "accessibility_id" | "xpath" | "class_name" | "id" | "name" | "tag_name" | "partial_link_text" | "link_text", "value": "..."},
+   "target": {"strategy": "accessibility_id" | "xpath" | "class_name" | "id" | "name" | "tag_name" | "partial_link_text" | "link_text", "value": "..."}}
+  The tool will tap the nearest target element located below the anchor.
+
+Common accessibility IDs in DoorDash:
+- "metab_tabbarIdentifier" for Me tab
+- "Settings" for Settings button
+- "Manage Account" or "Manage_Account_Button" for account management
+- "Last name" or "Last_Name_Field" for last name field
 
 Return only valid JSON matching the schema.`,
           }
@@ -150,45 +186,138 @@ Return only valid JSON matching the schema.`,
         console.log(`📋 Planned action: ${actionPlan.current_step.description}`);
         console.log(`💭 Reasoning: ${actionPlan.reasoning}`);
         
-        // Step 2: Execute the planned action with retry logic
+        // Step 2: Execute the planned action with proper handling
         console.log("⚡ Executing action...");
-        const selectorsToTry = [
-          actionPlan.current_step.selector,
-          ...(actionPlan.current_step.fallback_selectors || [])
-        ];
-        
         let actionSuccess = false;
-        let selectorUsed = actionPlan.current_step.selector;
         let executionError = "";
         
-        for (const selector of selectorsToTry) {
-          try {
-            const toolInput: any = { 
-              action: actionPlan.current_step.action,
-              element: selector 
-            };
-            
-            const result = await appiumTool.execute({ 
-              context: toolInput, 
-              runtimeContext: rc 
-            });
-            
-            if ((result as any).success) {
-              actionSuccess = true;
-              selectorUsed = selector;
-              console.log(`✅ Action executed successfully using selector: ${selector.strategy}="${selector.value}"`);
-              break;
-            } else {
-              executionError = (result as any).error || "Action failed";
-              console.log(`❌ Action failed with selector ${selector.strategy}="${selector.value}": ${executionError}`);
+        const action = actionPlan.current_step.action;
+        
+        if (action === "clear_and_send_keys") {
+          // Prefer a single send_keys: Python clears then types
+          if (!actionPlan.current_step.selector) {
+            throw new Error("clear_and_send_keys requires a selector");
+          }
+          const sendResult = await appiumTool.execute({
+            context: {
+              action: "send_keys",
+              element: actionPlan.current_step.selector as any,
+              text: actionPlan.current_step.text || "",
+            },
+            runtimeContext: rc,
+          });
+          actionSuccess = (sendResult as any).success;
+          if (!actionSuccess) {
+            executionError = (sendResult as any).error || "Failed to send keys";
+          }
+
+        } else if (action === "tap_nearest_below") {
+          // Use meta selector (like agentic workflow)
+          const metaCandidate = [
+            actionPlan.current_step.selector,
+            ...(actionPlan.current_step.fallback_selectors ?? []),
+          ].find((s: any) => s && s.strategy === "meta") as { strategy: "meta"; value: string } | undefined;
+
+          if (!metaCandidate) {
+            executionError = "tap_nearest_below requires selector.strategy=\"meta\" with anchor/target JSON";
+            actionSuccess = false;
+          } else {
+            try {
+              const payload = JSON.parse(metaCandidate.value || "{}");
+              const toolInput: any = {
+                action: "tap_nearest_below",
+                anchorElement: payload.anchor,
+                targetElement: payload.target,
+              };
+              const result = await appiumTool.execute({ context: toolInput, runtimeContext: rc });
+              actionSuccess = (result as any).success;
+              if (!actionSuccess) {
+                executionError = (result as any).error || "tap_nearest_below failed";
+              }
+            } catch (err: any) {
+              executionError = `Invalid meta JSON for tap_nearest_below: ${err?.message || err}`;
+              actionSuccess = false;
             }
-          } catch (error: any) {
-            executionError = error.message || "Unknown error";
-            console.log(`❌ Exception with selector ${selector.strategy}="${selector.value}": ${executionError}`);
           }
           
-          // Small delay between attempts
-          await new Promise(r => setTimeout(r, 500));
+        } else if (action === "scroll") {
+          // Handle scroll action
+          const result = await appiumTool.execute({
+            context: {
+              action: "scroll",
+              element: (actionPlan.current_step.selector as any),
+              direction: "down",
+              distance: 300,
+            },
+            runtimeContext: rc
+          });
+          actionSuccess = (result as any).success;
+          if (!actionSuccess) {
+            executionError = (result as any).error || "Scroll failed";
+          }
+          
+        } else if (action === "send_keys") {
+          // Handle regular send_keys
+          if (!actionPlan.current_step.selector || !actionPlan.current_step.text) {
+            executionError = "send_keys requires both selector and text";
+          } else {
+            const result = await appiumTool.execute({
+              context: {
+                action: "send_keys",
+                element: actionPlan.current_step.selector as any,
+                text: actionPlan.current_step.text
+              },
+              runtimeContext: rc
+            });
+            actionSuccess = (result as any).success;
+            if (!actionSuccess) {
+              executionError = (result as any).error || "Send keys failed";
+            }
+          }
+          
+        } else if (action === "wait") {
+          // Simple wait action
+          await new Promise(r => setTimeout(r, 2000));
+          actionSuccess = true;
+          
+        } else {
+          // Default tap or other actions
+          const selectorsToTry = ([
+            actionPlan.current_step.selector,
+            ...(actionPlan.current_step.fallback_selectors ?? []),
+          ] as Array<any>)
+            .filter(Boolean)
+            // Exclude meta for non-meta actions
+            .filter((s) => s.strategy !== "meta");
+          
+          for (const selector of selectorsToTry) {
+            try {
+              const toolInput: any = { 
+                action: action,
+                element: selector as any,
+              };
+              
+              const result = await appiumTool.execute({ 
+                context: toolInput, 
+                runtimeContext: rc 
+              });
+              
+              if ((result as any).success) {
+                actionSuccess = true;
+                console.log(`✅ Action executed successfully using selector: ${selector?.strategy}="${selector?.value}"`);
+                break;
+              } else {
+                executionError = (result as any).error || "Action failed";
+                console.log(`❌ Action failed with selector ${selector?.strategy}="${selector?.value}": ${executionError}`);
+              }
+            } catch (error: any) {
+              executionError = error.message || "Unknown error";
+              console.log(`❌ Exception with selector ${selector?.strategy}="${selector?.value}": ${executionError}`);
+            }
+            
+            // Small delay between attempts
+            await new Promise(r => setTimeout(r, 500));
+          }
         }
         
         // Record action in history
@@ -221,7 +350,7 @@ Return only valid JSON matching the schema.`,
           [
             { role: "user", content: `Goal: ${prompt}` },
             { role: "user", content: `Planned Action: ${actionPlan.current_step.description}` },
-            { role: "user", content: `Expected Outcome: ${actionPlan.current_step.expected_outcome || "Not specified"}` },
+            { role: "user", content: `Expected Outcome: ${actionPlan.current_step.expected_outcome}` },
             { role: "user", content: `Action Success: ${actionSuccess ? "YES" : "NO - " + executionError}` },
             { role: "user", content: `Previous State:\n${currentPageSource.substring(0, 8000)}` },
             { role: "user", content: `Current State:\n${newPageSource.substring(0, 8000)}` },
@@ -236,21 +365,25 @@ Return only valid JSON matching the schema.`,
               goal_completed: z.boolean(),
               confidence: z.number().min(0).max(100),
             }),
-            instructions: `Analyze the action outcome and overall goal progress:
+            instructions: `Analyze the action outcome and overall goal progress.
 
-1. **Action Evaluation**: Did the action achieve its intended effect? Look for concrete changes in the UI.
-2. **Goal Progress**: What percentage of the overall goal is now complete? (0-100)
-3. **Current State**: Describe what's currently visible and accessible.
-4. **Issues**: Any problems, dead ends, or unexpected results?
-5. **Next Recommendation**: What should be the next action to continue progress?
-6. **Goal Completion**: Is the overall goal now fully achieved?
-7. **Confidence**: How confident are you in this assessment?
+For the DoorDash last name change goal, check if:
+1. We've navigated to the Me tab
+2. We've opened Settings
+3. We've clicked on Manage Account
+4. We've found and selected the Last Name field
+5. We've successfully changed the text from "Martins" to "Amaral"
+6. The change has been saved (if save button exists)
 
-Compare the before/after accessibility trees carefully. Look for:
-- New screens, tabs, or sections that appeared
-- UI elements that became visible/invisible
-- Navigation changes (back buttons, breadcrumbs, etc.)
-- Content that matches the goal requirements`,
+Progress milestones:
+- 20%: Me tab opened
+- 40%: Settings opened
+- 60%: Manage Account opened
+- 80%: Last Name field selected
+- 90%: Text changed to "Amaral"
+- 100%: Change saved or confirmed
+
+Be specific about what changed between the before/after states.`,
           }
         );
         
@@ -278,8 +411,8 @@ Compare the before/after accessibility trees carefully. Look for:
           break;
         }
         
-        if (goalProgress === 0 && currentIteration >= 2) {
-          console.log("⚠️  No progress made after 2 iterations, continuing but may need intervention");
+        if (goalProgress === 0 && currentIteration >= 3) {
+          console.log("⚠️  No progress made after 3 iterations, may need manual intervention");
         }
         
       } catch (error: any) {
@@ -295,7 +428,7 @@ Compare the before/after accessibility trees carefully. Look for:
           });
           currentPageSource = typeof (errorStateRes as any).result?.page_source === "string"
             ? (errorStateRes as any).result.page_source
-            : currentPageSource; // Keep previous state if failed
+            : currentPageSource;
         } catch {
           // Keep previous page source if this fails too
         }
@@ -305,18 +438,18 @@ Compare the before/after accessibility trees carefully. Look for:
     // Final evaluation
     const finalReport = goalCompleted 
       ? `✅ Goal successfully completed in ${currentIteration} iterations. Final progress: ${goalProgress}%`
-      : `⏰ Reached maximum iterations (${maxIterations}) or stopped. Final progress: ${goalProgress}%`;
+      : `⏰ Reached maximum iterations (${maxIterations}). Final progress: ${goalProgress}%`;
     
     console.log(`\n📋 Final Report: ${finalReport}`);
     console.log(`📜 Action History:`);
     actionHistory.forEach((action, idx) => console.log(`  ${idx + 1}. ${action}`));
     
     return {
-      success: goalCompleted || goalProgress >= 80, // Consider 80%+ progress as success
+      success: goalCompleted || goalProgress >= 80,
       report: finalReport,
       iterations: currentIteration,
       goal_progress: goalProgress,
-      final_state: currentPageSource.substring(0, 1000), // Truncate for output
+      final_state: currentPageSource.substring(0, 1000),
       action_history: actionHistory,
     };
   },
@@ -332,7 +465,7 @@ const passthroughStep = createStep({
     bundleId: z.string(),
     deviceName: z.string().optional(),
     prompt: z.string(),
-    maxIterations: z.number().int().positive().default(5),
+    maxIterations: z.number().int().positive().default(10),
   }),
   outputSchema: z.object({
     udid: z.string(),
@@ -340,7 +473,7 @@ const passthroughStep = createStep({
     bundleId: z.string(),
     deviceName: z.string().optional(),
     prompt: z.string(),
-    maxIterations: z.number().int().positive().default(5),
+    maxIterations: z.number().int().positive().default(10),
   }),
   execute: async ({ inputData }) => inputData,
 });

@@ -492,3 +492,26 @@ security find-identity -v -p codesigning | grep "Apple Development"
 # Improvements
 
 1. It doesn't way for apps to load... or screens to have the actual information
+2. Prompt needs to be extremely clear as the agent isn't able to trackback the actions taken, and don't understand the app tree
+
+```bash
+python3 main.py --udid "00008140-000448C83613001C" --team-id "U5SDW6Q82B" --bundle-id "doordash.DoorDashConsumer" --prompt "Open Doordash, navigate to profile/me on the nav bar and click it, then go to orders, and open the Walgreens receipt" --workflow-mode agentic --max-iterations 40
+```
+
+This prompt will cause the agent to open the Walgreens page, instead of the receipt.
+
+```bash
+python3 main.py --udid "00008140-000448C83613001C" --team-id "U5SDW6Q82B" --bundle-id "doordash.DoorDashConsumer" --prompt "Open Doordash, navigate to me tab, click on orders, find the walgreens sections and click on View Receipt (make sure it is the right receipt as there can be multiple same buttons, located on different orders), then scroll down click on View store" --workflow-mode agentic --max-iterations 40
+```
+
+```bash
+python3 main.py --udid "00008140-000448C83613001C" --team-id "U5SDW6Q82B" --bundle-id "doordash.DoorDashConsumer" --prompt "Open Doordash, navigate to me tab, click on orders, click on the wallgreens, search for water bottles, choose a random one, and add it to the cart." --workflow-mode agentic --max-iterations 40
+```
+
+```bash
+python3 main.py --udid "00008140-000448C83613001C" --team-id "U5SDW6Q82B" --bundle-id "doordash.DoorDashConsumer" --prompt "Open Doordash, navigate to me tab, click on Settings, click on Manage account, select the Last Name field and change it to Amaral" --workflow-mode agentic --max-iterations 4
+```
+
+```bash
+python3 main.py --udid "00008140-000448C83613001C" --team-id "U5SDW6Q82B" --bundle-id "com.apple.MobileAddressBook" --prompt "Open the app, go to Contacts, Search for Pedro Stanzani, Open His Contact, Call him" --workflow-mode iterative --max-iterations 15
+```

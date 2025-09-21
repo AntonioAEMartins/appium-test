@@ -9,6 +9,7 @@ async function main() {
     APPIUM_DEVICE_NAME,
     TEST_PROMPT,
     MAX_ITERS,
+    MAX_PAGE_SOURCE_SIZE,
   } = process.env;
 
   if (!APPIUM_UDID || !APPIUM_TEAM_ID || !APPIUM_BUNDLE_ID || !TEST_PROMPT) {
@@ -36,7 +37,8 @@ async function main() {
       rc.set("teamId", APPIUM_TEAM_ID);
       rc.set("bundleId", APPIUM_BUNDLE_ID);
       if (APPIUM_DEVICE_NAME) rc.set("deviceName", APPIUM_DEVICE_NAME);
-      rc.set("toolTimeoutMs", 120000);
+      if (MAX_PAGE_SOURCE_SIZE) rc.set("maxPageSourceSize", Number(MAX_PAGE_SOURCE_SIZE));
+      rc.set("toolTimeoutMs", 0); // Infinite timeout
       return rc;
     })(),
   });

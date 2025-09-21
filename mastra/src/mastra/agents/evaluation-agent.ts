@@ -26,7 +26,7 @@ Always provide:
 - Alternative approaches if current path seems blocked
 
 Be precise and actionable in your analysis.`,
-  model: openai("gpt-5", {
+  model: openai("gpt-5-nano", {
     reasoningEffort: "medium",
   }),
 });

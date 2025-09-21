@@ -32,7 +32,7 @@ export const mastra = new Mastra({
         method: 'POST',
         handler: async (c) => {
           const body = await c.req.json();
-          const { udid, teamId, bundleId, deviceName, prompt, maxIterations = 3 } = body || {};
+          const { udid, teamId, bundleId, deviceName, prompt, maxIterations = 3, maxPageSourceSize } = body || {};
           
           // Validate required parameters
           if (!udid || !teamId || !bundleId || !prompt) {
@@ -48,7 +48,8 @@ export const mastra = new Mastra({
           runtimeContext.set("teamId", teamId);
           runtimeContext.set("bundleId", bundleId);
           if (deviceName) runtimeContext.set("deviceName", deviceName);
-          runtimeContext.set("toolTimeoutMs", 120000);
+          if (maxPageSourceSize) runtimeContext.set("maxPageSourceSize", maxPageSourceSize);
+          runtimeContext.set("toolTimeoutMs", 0); // Infinite timeout
 
           const run = await c.get('mastra').getWorkflow('agenticWorkflow').createRunAsync();
           const result = await run.start({ 
@@ -62,7 +63,7 @@ export const mastra = new Mastra({
         method: 'POST',
         handler: async (c) => {
           const body = await c.req.json();
-          const { udid, teamId, bundleId, deviceName, prompt, maxIterations = 5 } = body || {};
+          const { udid, teamId, bundleId, deviceName, prompt, maxIterations = 5, maxPageSourceSize } = body || {};
           
           // Validate required parameters
           if (!udid || !teamId || !bundleId || !prompt) {
@@ -78,7 +79,8 @@ export const mastra = new Mastra({
           runtimeContext.set("teamId", teamId);
           runtimeContext.set("bundleId", bundleId);
           if (deviceName) runtimeContext.set("deviceName", deviceName);
-          runtimeContext.set("toolTimeoutMs", 120000);
+          if (maxPageSourceSize) runtimeContext.set("maxPageSourceSize", maxPageSourceSize);
+          runtimeContext.set("toolTimeoutMs", 0); // Infinite timeout
 
           const run = await c.get('mastra').getWorkflow('smartIterativeWorkflow').createRunAsync();
           const result = await run.start({ 
@@ -92,7 +94,7 @@ export const mastra = new Mastra({
         method: 'POST',
         handler: async (c) => {
           const body = await c.req.json();
-          const { udid, teamId, bundleId, deviceName, prompt, maxIterations = 5 } = body || {};
+          const { udid, teamId, bundleId, deviceName, prompt, maxIterations = 5, maxPageSourceSize } = body || {};
           
           // Validate required parameters
           if (!udid || !teamId || !bundleId || !prompt) {
@@ -108,7 +110,8 @@ export const mastra = new Mastra({
           runtimeContext.set("teamId", teamId);
           runtimeContext.set("bundleId", bundleId);
           if (deviceName) runtimeContext.set("deviceName", deviceName);
-          runtimeContext.set("toolTimeoutMs", 120000);
+          if (maxPageSourceSize) runtimeContext.set("maxPageSourceSize", maxPageSourceSize);
+          runtimeContext.set("toolTimeoutMs", 0); // Infinite timeout
 
           const run = await c.get('mastra').getWorkflow('enhancedAgenticWorkflow').createRunAsync();
           const result = await run.start({ 

@@ -94,14 +94,35 @@ class AppiumExecutor:
         except Exception as e:
             raise Exception(f"Failed to take screenshot: {e}")
     
-    def get_page_source(self) -> Dict[str, Any]:
-        """Get the page source XML"""
+    def get_page_source(self, max_size: Optional[int] = None) -> Dict[str, Any]:
+        """Get the page source XML, optionally limited by size"""
         try:
             if not self.driver:
                 raise Exception("Driver not connected")
             
             page_source = self.driver.page_source
-            return {"page_source": page_source}
+            original_size = len(page_source)
+            
+            # If max_size is specified and page source exceeds it, truncate
+            if max_size and original_size > max_size:
+                page_source = page_source[:max_size]
+                # Try to end at a complete XML tag to avoid breaking the XML structure
+                last_tag_end = page_source.rfind('>')
+                if last_tag_end > max_size * 0.8:  # If we find a tag end in the last 20%, use it
+                    page_source = page_source[:last_tag_end + 1]
+                
+                return {
+                    "page_source": page_source,
+                    "truncated": True,
+                    "original_size": original_size,
+                    "truncated_size": len(page_source)
+                }
+            
+            return {
+                "page_source": page_source,
+                "truncated": False,
+                "size": original_size
+            }
         except Exception as e:
             raise Exception(f"Failed to get page source: {e}")
     
@@ -133,6 +154,36 @@ class AppiumExecutor:
             return {"element_found": False}
         except Exception as e:
             raise Exception(f"Failed to find element: {e}")
+    
+    def find_elements(self, element: Dict[str, str]) -> Dict[str, Any]:
+        """Find elements and return basic info (locations/sizes)"""
+        try:
+            if not self.driver:
+                raise Exception("Driver not connected")
+            strategy = self.get_by_strategy(element["strategy"])
+            value = element["value"]
+            if element["strategy"] == "accessibility_id":
+                els = self.driver.find_elements(strategy, value)
+            else:
+                els = self.driver.find_elements(strategy, value)
+            infos = []
+            for el in els:
+                try:
+                    rect = el.rect if hasattr(el, "rect") else {**el.location, **el.size}
+                except Exception:
+                    rect = {**el.location, **el.size}
+                infos.append({
+                    "element_id": getattr(el, 'id', None),
+                    "location": el.location,
+                    "size": el.size,
+                    "rect": rect,
+                    "text": getattr(el, 'text', ''),
+                    "displayed": el.is_displayed(),
+                    "enabled": el.is_enabled(),
+                })
+            return {"count": len(infos), "elements": infos}
+        except Exception as e:
+            raise Exception(f"Failed to find elements: {e}")
     
     def tap(self, element: Optional[Dict[str, str]] = None, coordinates: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
         """Tap on an element or coordinates"""
@@ -176,8 +227,13 @@ class AppiumExecutor:
             else:
                 el = self.driver.find_element(strategy, value)
             
-            el.clear()
-            el.send_keys(text)
+            # If text is empty, just clear the field
+            if text == "":
+                el.clear()
+            else:
+                # Clear first, then send the text
+                el.clear()
+                el.send_keys(text)
             
             return {"action": "send_keys", "text": text, "selector": element}
         except Exception as e:
@@ -406,16 +462,59 @@ class AppiumExecutor:
                 return self.screenshot()
             
             elif action == "get_page_source":
-                return self.get_page_source()
+                return self.get_page_source(action_data.get("max_page_source_size"))
             
             elif action == "find_element":
                 return self.find_element(action_data["element"])
+            
+            elif action == "find_elements":
+                return self.find_elements(action_data["element"])
             
             elif action == "tap":
                 return self.tap(
                     element=action_data.get("element"),
                     coordinates=action_data.get("coordinates")
                 )
+            
+            elif action == "tap_nearest_below":
+                anchor = action_data.get("anchorElement")
+                target = action_data.get("targetElement")
+                if not anchor or not target:
+                    raise Exception("tap_nearest_below requires anchorElement and targetElement")
+                # Locate anchor element (e.g., Walgreens text)
+                anchor_by = self.get_by_strategy(anchor["strategy"])
+                anchor_val = anchor["value"]
+                anchor_el = self.driver.find_element(anchor_by, anchor_val)
+                anchor_rect = anchor_el.rect if hasattr(anchor_el, "rect") else {**anchor_el.location, **anchor_el.size}
+                anchor_center_y = anchor_rect["y"] + anchor_rect["height"] / 2.0
+                # Gather candidate target elements (e.g., View receipt buttons)
+                target_by = self.get_by_strategy(target["strategy"])
+                target_val = target["value"]
+                candidates = self.driver.find_elements(target_by, target_val)
+                if not candidates:
+                    raise Exception("No candidate target elements found")
+                # Choose the target with smallest positive deltaY from anchor
+                best = None
+                best_delta = None
+                for el in candidates:
+                    try:
+                        rect = el.rect if hasattr(el, "rect") else {**el.location, **el.size}
+                        el_center_y = rect["y"] + rect["height"] / 2.0
+                        delta = el_center_y - anchor_center_y
+                        if delta > 0 and (best_delta is None or delta < best_delta):
+                            best = el
+                            best_delta = delta
+                    except Exception:
+                        continue
+                if not best:
+                    raise Exception("No target element found below anchor")
+                best.click()
+                return {
+                    "action": "tap_nearest_below",
+                    "anchor": anchor,
+                    "target": target,
+                    "deltaY": best_delta,
+                }
             
             elif action == "send_keys":
                 return self.send_keys(action_data["element"], action_data["text"])
@@ -428,7 +527,7 @@ class AppiumExecutor:
             
             elif action == "scroll":
                 return self.scroll(
-                    action_data["direction"],
+                    action_data.get("direction", "down"),  # Default to down if not specified
                     action_data.get("distance")
                 )
             

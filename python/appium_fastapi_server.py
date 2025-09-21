@@ -38,6 +38,8 @@ class Coordinates(BaseModel):
 class AppiumAction(BaseModel):
     action: str
     element: Optional[ElementSelector] = None
+    anchorElement: Optional[ElementSelector] = None
+    targetElement: Optional[ElementSelector] = None
     coordinates: Optional[Coordinates] = None
     start_coordinates: Optional[Coordinates] = None
     end_coordinates: Optional[Coordinates] = None
@@ -46,6 +48,7 @@ class AppiumAction(BaseModel):
     distance: Optional[int] = None
     timeout: Optional[int] = None
     attribute: Optional[str] = None
+    max_page_source_size: Optional[int] = None
 
 class AppiumRequest(BaseModel):
     device_config: DeviceConfig
@@ -75,6 +78,8 @@ async def execute_appium_action(request: AppiumRequest):
         action_data = {
             "action": request.action.action,
             "element": request.action.element.dict() if request.action.element else None,
+            "anchorElement": request.action.anchorElement.dict() if request.action.anchorElement else None,
+            "targetElement": request.action.targetElement.dict() if request.action.targetElement else None,
             "coordinates": request.action.coordinates.dict() if request.action.coordinates else None,
             "startCoordinates": request.action.start_coordinates.dict() if request.action.start_coordinates else None,
             "endCoordinates": request.action.end_coordinates.dict() if request.action.end_coordinates else None,
@@ -83,6 +88,7 @@ async def execute_appium_action(request: AppiumRequest):
             "distance": request.action.distance,
             "timeout": request.action.timeout,
             "attribute": request.action.attribute,
+            "max_page_source_size": request.action.max_page_source_size,
         }
         
         # Build command to execute the Python script
@@ -178,4 +184,12 @@ async def list_active_sessions():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info")
+    # Set infinite timeout (None means no timeout)
+    uvicorn.run(
+        app, 
+        host="127.0.0.1", 
+        port=8000, 
+        log_level="info",
+        timeout_keep_alive=0,  # Infinite keep-alive timeout
+        timeout_graceful_shutdown=None,  # No timeout for graceful shutdown
+    )

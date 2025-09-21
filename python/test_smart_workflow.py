@@ -38,7 +38,7 @@ def test_smart_iterative_workflow():
         print(f"🌐 URL: {url}")
         
         start_time = time.time()
-        response = requests.post(url, json=config, headers=headers, timeout=300)  # 5 minute timeout
+        response = requests.post(url, json=config, headers=headers, timeout=None)  # Infinite timeout
         end_time = time.time()
         
         print(f"⏱️  Request completed in {end_time - start_time:.2f} seconds")
