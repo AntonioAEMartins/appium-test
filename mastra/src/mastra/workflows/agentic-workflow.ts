@@ -5,13 +5,11 @@ import { appiumTool } from "../tools/appium-tool";
 import { RuntimeContext } from "@mastra/core/runtime-context";
 
 // Basic schemas for MVP
+const SelectorSchema = z.object({ strategy: z.string(), value: z.string() });
 const StepSchema = z.object({
   description: z.string(),
   action: z.string(),
-  selector: z.object({
-    strategy: z.string(),
-    value: z.string(),
-  }),
+  selector: SelectorSchema,
 });
 
 const PlanSchema = z.object({
@@ -62,10 +60,7 @@ const planStep = createStep({
       steps: z.array(z.object({
         description: z.string(),
         action: z.string(),
-        selector: z.object({
-          strategy: z.string(),
-          value: z.string(),
-        }),
+        selector: SelectorSchema,
       })).min(1),
     });
 
@@ -80,7 +75,7 @@ const planStep = createStep({
       {
         experimental_output: responseSchema,
         instructions:
-          "Return only valid JSON matching the schema. Each step must have description, action, and selector. The selector must specify strategy (like 'name', 'accessibility_id', 'xpath') and value. Use 'tap' action for clicking elements.",
+          "Return only valid JSON matching the schema. Each step must have description, action, and selector.\n\nSelectors:\n- Prefer accessibility_id when available.\n- For ambiguous repeated targets (e.g., multiple 'View receipt' buttons), use action 'tap_nearest_below' with selector.strategy=\"meta\" and selector.value as JSON string: {\"anchor\":{\"strategy\":\"accessibility_id\",\"value\":\"Walgreens\"},\"target\":{\"strategy\":\"accessibility_id\",\"value\":\"postcheckout.action.receipt\"}}.\n- For scroll actions, use any scrollable element selector (e.g., class_name: XCUIElementTypeScrollView). The workflow will default to scrolling down.\n- Otherwise use action 'tap' with appropriate selector.strategy/value.\n\nImportant: When there are multiple buttons with the same text/accessibility_id on screen, always use tap_nearest_below to disambiguate.",
       }
     );
     return planning.object || { steps: [] };
@@ -110,10 +105,47 @@ const executeStep = createStep({
     let lastPageSource: string | undefined;
     for (const step of inputData.steps) {
       const action = step.action.toLowerCase();
-      const toolInput: any = { action };
-      if (step.selector) toolInput.element = step.selector;
+      let toolInput: any = { action };
+      
+      if (action === "tap_nearest_below") {
+        // Handle tap_nearest_below with meta selector
+        if (step.selector.strategy === "meta") {
+          try {
+            const payload = JSON.parse(step.selector.value || "{}");
+            toolInput = {
+              action: "tap_nearest_below",
+              anchorElement: payload.anchor,
+              targetElement: payload.target,
+            };
+          } catch {
+            console.error("Failed to parse meta selector for tap_nearest_below");
+            continue;
+          }
+        } else {
+          console.error("tap_nearest_below requires meta selector");
+          continue;
+        }
+      } else if (action === "scroll") {
+        // Handle scroll action - default to down if not specified
+        toolInput = {
+          action: "scroll",
+          element: step.selector,
+          direction: "down", // Default scroll direction
+          distance: 300, // Default scroll distance
+        };
+      } else if (action === "swipe") {
+        // Handle swipe if needed
+        toolInput.element = step.selector;
+      } else {
+        // Default case - actions that just need element
+        toolInput.element = step.selector;
+      }
 
-      await appiumTool.execute({ context: toolInput, runtimeContext: rc });
+      const result = await appiumTool.execute({ context: toolInput, runtimeContext: rc });
+      
+      if (!(result as any).success) {
+        console.error(`Step failed: ${step.description}`, (result as any).error);
+      }
 
       executed += 1;
       // Add a small delay between actions
